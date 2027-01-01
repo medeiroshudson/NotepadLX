@@ -1,10 +1,9 @@
 # Builds the macOS disk image for Apple Silicon (aarch64-apple-darwin).
 #
-# The build runs on the Intel macos-15-intel hosted runner and cross-compiles the
-# Rust/Tauri app for arm64. Xcode on macOS supports `-arch arm64`, and the app has
-# no external helper binary: FTP/FTPS/SFTP support is implemented in pure Rust
-# inside the binary, so no Node.js runtime is bundled or required.
-# This avoids the GitHub-hosted arm64 runner queue contention that blocked macos-latest.
+# The build runs natively for arm64 on the GitHub-hosted xcode-27 runner
+# (macOS 27, Xcode 27, arm64). The app has no external helper binary:
+# FTP/FTPS/SFTP support is implemented in pure Rust inside the binary, so no
+# Node.js runtime is bundled or required.
 
 on:
   pull_request:
@@ -29,7 +28,7 @@ permissions:
 
 jobs:
   build-macos:
-    # Cross-compile arm64 on the Intel runner to avoid arm64 runner queue contention.
+    # Build natively for arm64 on the xcode-27 runner.
     runs-on: xcode-27
 
     steps:

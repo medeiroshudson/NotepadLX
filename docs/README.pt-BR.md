@@ -130,7 +130,7 @@ O workflow `.github/workflows/release-deb.yml` compila o projeto e publica o `.d
 
 Também dispara automaticamente ao enviar uma tag iniciada por `v` (ex.: `v1.3.0`).
 
-O workflow `.github/workflows/release-macos.yml` compila o app Tauri para Apple Silicon (`arm64`) em `macos-15-intel`, envia o `.dmg` como artefato e o publica em releases com tag (workflow **Build and Publish macOS Release (.dmg)**; o nome do `.dmg` usa a versão de `src-tauri/tauri.conf.json`). Também pode ser disparado manualmente em **Actions** ou pelo envio de uma tag `v*`.
+O workflow `.github/workflows/release-macos.yml` compila o app Tauri nativamente para Apple Silicon (`arm64`) em `xcode-27`, envia o `.dmg` como artefato e o publica em releases com tag (workflow **Build and Publish macOS Release (.dmg)**; o nome do `.dmg` usa a versão de `src-tauri/tauri.conf.json`). Também pode ser disparado manualmente em **Actions** ou pelo envio de uma tag `v*`.
 
 ## Licença
 

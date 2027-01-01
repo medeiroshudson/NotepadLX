@@ -280,7 +280,7 @@ See `.env.example` for reference.
 
 ## Automated Releases (GitHub Actions)
 
-The workflow in `.github/workflows/release-deb.yml` compiles the web app, packages the `.deb` (including the bundled FTP/FTPS/SFTP server), and publishes it to GitHub **Releases**. The workflow in `.github/workflows/release-macos.yml` builds the Tauri desktop app on `macos-15-intel`, uploads the `.dmg` as an artifact and publishes it on tagged releases.
+The workflow in `.github/workflows/release-deb.yml` compiles the web app, packages the `.deb` (including the bundled FTP/FTPS/SFTP server), and publishes it to GitHub **Releases**. The workflow in `.github/workflows/release-macos.yml` builds the Tauri desktop app natively for Apple Silicon (`arm64`) on `xcode-27`, uploads the `.dmg` as an artifact and publishes it on tagged releases.
 
 Pushing commits to `main` does **not** automatically publish a release. To trigger a release:
 
