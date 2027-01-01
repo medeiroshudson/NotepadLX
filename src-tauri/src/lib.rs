@@ -40,6 +40,7 @@ pub fn run() {
         .on_menu_event(menu::handle_menu_event)
         .invoke_handler(tauri::generate_handler![
             recent::register_recent_document,
+            recent::normalize_file_path,
             recent::get_recent_documents,
             recent::clear_recent_documents,
             recent::frontend_ready,

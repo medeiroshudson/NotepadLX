@@ -58,14 +58,24 @@ export function buildEncodedBlob(
 
 export async function createTauriFileHandle(filePath: string): Promise<LocalFileHandle> {
   const fs = await import('@tauri-apps/plugin-fs');
-  const name = filePath.split(/[\\/]/).pop() || filePath;
+  let resolvedPath = filePath;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const normalized = await invoke<string>('normalize_file_path', { path: filePath });
+    if (typeof normalized === 'string' && normalized.length > 0) {
+      resolvedPath = normalized;
+    }
+  } catch {
+    // Fall back to the original path when the Tauri bridge is unavailable.
+  }
+  const name = resolvedPath.split(/[\\/]/).pop() || resolvedPath;
 
   return {
     name,
     kind: 'file',
-    path: filePath,
+    path: resolvedPath,
     getFile: async () => {
-      const bytes = await fs.readFile(filePath);
+      const bytes = await fs.readFile(resolvedPath);
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
       return new File([copy.buffer], name, { type: 'text/plain' });
@@ -87,7 +97,7 @@ export async function createTauriFileHandle(filePath: string): Promise<LocalFile
         close: async () => {
           const blob = new Blob(chunks);
           const bytes = new Uint8Array(await blob.arrayBuffer());
-          await fs.writeFile(filePath, bytes);
+          await fs.writeFile(resolvedPath, bytes);
         },
       };
     },

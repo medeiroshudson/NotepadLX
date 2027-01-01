@@ -161,6 +161,7 @@ export default function App() {
   const secondaryEditorRef = useRef<EditorPaneHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tabsRef = useRef<EditorTab[]>(tabs);
+  const openQueueRef = useRef<Promise<void>>(Promise.resolve());
   const fileHandlesRef = useRef<Map<string, LocalFileHandle>>(new Map());
   const untitledCounterRef = useRef(1);
   const toastIdRef = useRef(1);
@@ -304,77 +305,123 @@ export default function App() {
   }, [notify, t, fmt]);
 
   const handleFilesList = useCallback(
-    async (fileList: FileList | File[], handles?: Array<LocalFileHandle | undefined>) => {
-      const files = Array.from(fileList);
-      if (files.length === 0) return;
+    (fileList: FileList | File[], handles?: Array<LocalFileHandle | undefined>) => {
+      const run = async () => {
+        const files = Array.from(fileList);
+        if (files.length === 0) return;
 
-      const created: EditorTab[] = [];
-      const openedExisting: EditorTab[] = [];
-      const knownPaths = new Map<string, EditorTab>();
-      for (const tab of tabsRef.current) {
-        if (tab.filePath) knownPaths.set(tab.filePath, tab);
-      }
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const handle = handles?.[i];
-        const filePath = handle?.path;
-        if (filePath) {
-          const existing = knownPaths.get(filePath);
-          if (existing) {
-            openedExisting.push(existing);
-            continue;
+        let invoke: typeof import('@tauri-apps/api/core').invoke | null = null;
+        if (isDesktopApp) {
+          try {
+            const core = await import('@tauri-apps/api/core');
+            invoke = core.invoke;
+          } catch {
+            invoke = null;
           }
         }
-        try {
-          const raw = await file.text();
-          const eol = detectEol(raw);
-          const lf = normalizeToLf(raw);
-          const lang = detectLanguageFromFile(file.name, lf);
-          const tab = makeNewTab(untitledCounterRef.current++, {
-            name: file.name,
-            filePath,
-            content: lf,
-            savedContent: lf,
-            language: lang,
-            eol,
-            encoding: 'UTF-8',
-          });
-          if (handle) {
-            fileHandlesRef.current.set(tab.id, handle);
-            if (filePath) {
-              registerRecentDocument(filePath);
-              knownPaths.set(filePath, tab);
+        const pathKey = (path: string) => path.normalize('NFC');
+        const resolvePath = async (path: string): Promise<string> => {
+          if (!invoke) return path;
+          try {
+            const normalized = await invoke<string>('normalize_file_path', { path });
+            return typeof normalized === 'string' && normalized.length > 0 ? normalized : path;
+          } catch {
+            return path;
+          }
+        };
+
+        const knownPaths = new Map<string, EditorTab>();
+        const existingEntries = await Promise.all(
+          tabsRef.current
+            .filter((tab): tab is EditorTab & { filePath: string } => Boolean(tab.filePath))
+            .map(async (tab) => ({
+              tab,
+              original: pathKey(tab.filePath),
+              resolved: pathKey(await resolvePath(tab.filePath)),
+            }))
+        );
+        for (const entry of existingEntries) {
+          knownPaths.set(entry.original, entry.tab);
+          knownPaths.set(entry.resolved, entry.tab);
+        }
+
+        const created: EditorTab[] = [];
+        const openedExisting: EditorTab[] = [];
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const handle = handles?.[i];
+          const rawPath = handle?.path;
+          const filePath = rawPath ? await resolvePath(rawPath) : undefined;
+          if (filePath) {
+            const existing = knownPaths.get(pathKey(filePath));
+            if (existing) {
+              openedExisting.push(existing);
+              continue;
             }
           }
-          created.push(tab);
-        } catch {
-          notify(fmt(t.app.cannotReadFile, { name: file.name }), 'error');
+          try {
+            const raw = await file.text();
+            const eol = detectEol(raw);
+            const lf = normalizeToLf(raw);
+            const lang = detectLanguageFromFile(file.name, lf);
+            const tab = makeNewTab(untitledCounterRef.current++, {
+              name: file.name,
+              filePath,
+              content: lf,
+              savedContent: lf,
+              language: lang,
+              eol,
+              encoding: 'UTF-8',
+            });
+            if (handle) {
+              fileHandlesRef.current.set(tab.id, handle);
+              if (filePath) {
+                registerRecentDocument(filePath);
+                knownPaths.set(pathKey(filePath), tab);
+                if (rawPath) {
+                  knownPaths.set(pathKey(rawPath), tab);
+                }
+              }
+            }
+            created.push(tab);
+          } catch {
+            notify(fmt(t.app.cannotReadFile, { name: file.name }), 'error');
+          }
         }
-      }
 
-      if (openedExisting.length > 0) {
-        const target = openedExisting[openedExisting.length - 1];
-        setActiveTabId(target.id);
-        setFocusedPane('primary');
-        notify(fmt(t.app.alreadyOpen, { name: target.name }), 'info');
-      }
+        if (openedExisting.length > 0) {
+          const target = openedExisting[openedExisting.length - 1];
+          setActiveTabId(target.id);
+          setFocusedPane('primary');
+          notify(fmt(t.app.alreadyOpen, { name: target.name }), 'info');
+        }
 
-      if (created.length > 0) {
-        setTabs((prev) => [...prev, ...created]);
-        setActiveTabId(created[created.length - 1].id);
-        setRecentNames((prev) => {
-          const names = [...created.map((c) => c.name), ...prev];
-          return Array.from(new Set(names)).slice(0, 12);
-        });
-        notify(
-          created.length === 1
-            ? fmt(t.app.openedOneFile, { name: created[0].name })
-            : fmt(t.app.openedManyFiles, { count: created.length }),
-          'success'
-        );
-      }
+        if (created.length > 0) {
+          // Keep the ref in sync immediately so queued opens see these tabs before
+          // React commits the state update and runs the sync effect.
+          tabsRef.current = [...tabsRef.current, ...created];
+          setTabs((prev) => [...prev, ...created]);
+          setActiveTabId(created[created.length - 1].id);
+          setRecentNames((prev) => {
+            const names = [...created.map((c) => c.name), ...prev];
+            return Array.from(new Set(names)).slice(0, 12);
+          });
+          notify(
+            created.length === 1
+              ? fmt(t.app.openedOneFile, { name: created[0].name })
+              : fmt(t.app.openedManyFiles, { count: created.length }),
+            'success'
+          );
+        }
+      };
+
+      // Serialize file opens so rapid Dock/picker events cannot both create a tab
+      // for the same file before the first one updates the open-tab index.
+      const next = openQueueRef.current.then(run, run);
+      openQueueRef.current = next.catch(() => undefined);
+      return next;
     },
-    [notify, t, fmt]
+    [isDesktopApp, notify, t, fmt]
   );
 
   const handleOpenFiles = useCallback(async () => {

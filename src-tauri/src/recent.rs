@@ -170,10 +170,14 @@ pub fn open_paths_from_native(app: &AppHandle, paths: Vec<String>) {
     };
 
     let mut to_emit = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for raw in paths {
         let Some(normalized) = prepare_open_path(app, &raw) else {
             continue;
         };
+        if !seen.insert(normalized.clone()) {
+            continue;
+        }
         // Decide under the pending queue lock so a path cannot be queued after
         // frontend_ready has already drained the queue.
         let ready = match state.pending_open.lock() {
@@ -245,6 +249,15 @@ fn sync_macos_clear(app: &AppHandle) {
 
 #[cfg(not(target_os = "macos"))]
 fn sync_macos_clear(_app: &AppHandle) {}
+
+#[tauri::command]
+pub fn normalize_file_path(app: AppHandle, path: String) -> String {
+    let normalized = normalize_path(&path);
+    // Grant the runtime fs scope so the webview can keep reading and writing
+    // the normalized path returned to it.
+    let _ = app.fs_scope().allow_file(Path::new(&normalized));
+    normalized
+}
 
 #[tauri::command]
 pub fn register_recent_document(app: AppHandle, path: String) -> Vec<String> {
