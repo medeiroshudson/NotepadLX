@@ -3,6 +3,7 @@ import { Copy, GitCompareArrows, Pencil, Plus, X } from 'lucide-react';
 import { EditorTab } from '../types/editor';
 import { getLanguageMeta } from '../utils/languages';
 import { useI18n } from '../i18n/I18nContext';
+import { formatShortcut } from '../utils/platform';
 
 interface TabBarProps {
   tabs: EditorTab[];
@@ -101,6 +102,8 @@ export const TabBar: React.FC<TabBarProps> = ({
                 }
               }}
               onDoubleClick={() => onRename(tab.id)}
+              data-context-tab-id={tab.id}
+              data-context-tab-name={tab.name}
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -167,7 +170,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         <button
           type="button"
           onClick={onNewTab}
-          title={t.tabs.newTabTitle}
+          title={formatShortcut(t.tabs.newTabTitle)}
           aria-label={t.tabs.newTabAria}
           className="ml-1 mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors"
           style={{ color: 'var(--npp-text-muted)' }}

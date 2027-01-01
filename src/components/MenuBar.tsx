@@ -11,6 +11,7 @@ import { LANGUAGES } from '../utils/languages';
 import { THEME_OPTIONS } from '../utils/themes';
 import { useI18n } from '../i18n/I18nContext';
 import { LOCALE_OPTIONS, LocaleId } from '../i18n/types';
+import { formatShortcut } from '../utils/platform';
 
 export interface MenuBarActions {
   onNewTab: () => void;
@@ -443,7 +444,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                             className="shrink-0 font-mono text-[10px] tabular-nums"
                             style={{ color: 'var(--npp-text-subtle)' }}
                           >
-                            {item.shortcut}
+                            {formatShortcut(item.shortcut)}
                           </span>
                         )}
                       </button>

@@ -56,6 +56,7 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
 }) => {
   const { t, fmt } = useI18n();
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
+  const [backendError, setBackendError] = useState<string | null>(null);
   const [view, setView] = useState<'list' | 'form' | 'browser'>(
     connectedProfile ? 'browser' : 'list'
   );
@@ -96,7 +97,10 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
   const [inlineInput, setInlineInput] = useState('');
 
   useEffect(() => {
-    checkFtpBackend().then(setBackendOk);
+    checkFtpBackend().then((result) => {
+      setBackendOk(result.ok);
+      setBackendError(result.error ?? null);
+    });
   }, []);
 
   useEffect(() => {
@@ -322,6 +326,18 @@ export const FtpPanel: React.FC<FtpPanelProps> = ({
           {t.ftp.backendMissingTitle}
         </p>
         <p>{t.ftp.backendMissingDesc}</p>
+        {backendError && (
+          <pre
+            className="overflow-x-auto whitespace-pre-wrap break-words rounded border p-2 font-mono text-[10px]"
+            style={{
+              borderColor: 'var(--npp-dirty)',
+              backgroundColor: 'rgba(224, 108, 117, 0.12)',
+              color: 'var(--npp-dirty)',
+            }}
+          >
+            {backendError}
+          </pre>
+        )}
       </div>
     );
   }

@@ -36,6 +36,7 @@ A lightweight, <b>Notepad++-inspired</b> code and text editor built for <b>Linux
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [Linux Installation (`.deb`)](#linux-installation-deb)
 - [Upgrading on Linux](#upgrading-on-linux)
+- [macOS Installation (`.dmg`)](#macos-installation-dmg)
 - [Local Development](#local-development)
 - [Environment Variables](#environment-variables)
 - [Automated Releases (GitHub Actions)](#automated-releases-github-actions)
@@ -203,6 +204,27 @@ sudo apt install ~/Downloads/notepadlx_1.3.0_all.deb
 
 ---
 
+## macOS Installation (`.dmg`)
+
+Download the latest macOS `.dmg` from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab, open it and drag `NotepadLX.app` to `Applications`. The desktop app is built with **Tauri v2** (native macOS menu bar, window and Dock integration) and runs on macOS 12 or newer. No external Node.js or Python runtime is required: FTP/FTPS/SFTP is implemented natively inside the app.
+
+**Build locally on macOS** (requires Node.js 22, the Rust stable toolchain and Xcode Command Line Tools):
+
+```bash
+npm install --legacy-peer-deps
+npm run build:macos
+```
+
+The command generates the Tauri icons from `packaging/deb/notepadlx.svg`, builds the FTP/FTPS/SFTP sidecar for the host target triple and runs `tauri build --bundles dmg`. The disk image is written to `src-tauri/target/release/bundle/dmg/` (for example `NotepadLX_1.3.0_x64.dmg` on Intel).
+
+Builds are signed ad-hoc (no Apple Developer notarization), so Gatekeeper may block the first launch; clear the quarantine flag:
+
+```bash
+xattr -cr /Applications/NotepadLX.app
+```
+
+---
+
 ## Local Development
 
 ```bash
@@ -238,12 +260,12 @@ See `.env.example` for reference.
 
 ## Automated Releases (GitHub Actions)
 
-The workflow in `.github/workflows/release-deb.yml` compiles the web app, packages the `.deb` (including the bundled FTP/FTPS/SFTP server), and publishes it to GitHub **Releases**.
+The workflow in `.github/workflows/release-deb.yml` compiles the web app, packages the `.deb` (including the bundled FTP/FTPS/SFTP server), and publishes it to GitHub **Releases**. The workflow in `.github/workflows/release-macos.yml` builds the Tauri desktop app on `macos-15-intel`, uploads the `.dmg` as an artifact and publishes it on tagged releases.
 
 Pushing commits to `main` does **not** automatically publish a release. To trigger a release:
 
 1. Go to the **Actions** tab on GitHub.
-2. Select **Build e Publicar Release (.deb)** on the left sidebar.
+2. Select **Build e Publicar Release (.deb)** (or **Build and Publish macOS Release (.dmg)**) on the left sidebar.
 3. Click **Run workflow** and confirm the tag (e.g., `v1.3.0`).
 
 Alternatively, push a Git tag starting with `v`:
@@ -269,7 +291,8 @@ git push origin v1.3.0
 ```text
 .
 ├── .github/workflows/
-│   └── release-deb.yml          # GitHub Actions workflow to build & release the .deb
+│   ├── release-deb.yml          # GitHub Actions workflow to build & release the .deb
+│   └── release-macos.yml        # GitHub Actions workflow to build & release the macOS .dmg
 ├── docs/
 │   ├── CHANGELOG.md             # Release history
 │   ├── README.pt-BR.md          # Documentation in Portuguese (BR)
@@ -283,6 +306,9 @@ git push origin v1.3.0
 │   ├── favicon.svg              # Web & desktop app icon
 │   └── downloads/               # Built .deb package location
 ├── server.ts                    # Express server + real FTP/FTPS/SFTP backend
+├── src-tauri/                   # Tauri v2 desktop shell (Rust, native menus, FTP client)
+│   ├── capabilities/            # Least-privilege Tauri permissions
+│   └── src/                     # Menu, recent documents, native FTP and macOS bridge modules
 └── src/
     ├── App.tsx                  # Main application shell & state orchestration
     ├── components/              # MenuBar, Toolbar, TabBar, Sidebar, FtpPanel,

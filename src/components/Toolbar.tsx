@@ -28,6 +28,8 @@ import {
 import { EditorSettings } from '../types/editor';
 import { isSchemeDark } from '../utils/themes';
 import { useI18n } from '../i18n/I18nContext';
+import { formatShortcut, isMacPlatform } from '../utils/platform';
+import { isTauriRuntime } from '../utils/tauriRuntime';
 
 interface ToolbarProps {
   settings: EditorSettings;
@@ -77,11 +79,13 @@ const ToolBtn: React.FC<ToolBtnProps> = ({
   danger,
   badge,
   children,
-}) => (
+}) => {
+  const displayTitle = formatShortcut(title);
+  return (
   <button
     type="button"
-    title={title}
-    aria-label={title}
+    title={displayTitle}
+    aria-label={displayTitle}
     disabled={disabled}
     onClick={onClick}
     className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-35"
@@ -120,7 +124,8 @@ const ToolBtn: React.FC<ToolBtnProps> = ({
       </span>
     )}
   </button>
-);
+  );
+};
 
 const Divider = () => (
   <span
@@ -160,14 +165,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 }) => {
   const { t } = useI18n();
   const dark = isSchemeDark(settings.colorScheme);
+  const isMacDesktop = isTauriRuntime() && isMacPlatform();
+  const dragRegionProps = isMacDesktop ? { 'data-tauri-drag-region': '' } : {};
 
   return (
     <div
-      className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b px-2"
+      className={`flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b ${
+        isMacDesktop ? 'pl-[76px] pr-2' : 'px-2'
+      }`}
       style={{
         backgroundColor: 'var(--npp-chrome)',
         borderColor: 'var(--npp-border)',
       }}
+      {...dragRegionProps}
     >
       <ToolBtn title={t.toolbar.newFile} onClick={onNewTab}>
         <FilePlus2 className="h-4 w-4" />
@@ -283,7 +293,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <Play className="h-3.5 w-3.5" />
       </ToolBtn>
 
-      <div className="flex-1" />
+      <div className="flex-1" {...dragRegionProps} />
 
       <ToolBtn
         title={dark ? t.toolbar.switchToLight : t.toolbar.switchToDark}

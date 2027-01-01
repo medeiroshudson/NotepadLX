@@ -1,0 +1,145 @@
+# Builds the macOS disk image for Apple Silicon (aarch64-apple-darwin).
+#
+# The build runs on the Intel macos-15-intel hosted runner and cross-compiles the
+# Rust/Tauri app for arm64. Xcode on macOS supports `-arch arm64`, and the app has
+# no external helper binary: FTP/FTPS/SFTP support is implemented in pure Rust
+# inside the binary, so no Node.js runtime is bundled or required.
+# This avoids the GitHub-hosted arm64 runner queue contention that blocked macos-latest.
+
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'src/**'
+      - 'index.html'
+      - 'package.json'
+      - '.github/workflows/release-macos.yml'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v1.3.0; empty = build artifact only)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    # Cross-compile arm64 on the Intel runner to avoid arm64 runner queue contention.
+    runs-on: macos-15-intel
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Read app version from tauri.conf.json
+        id: version
+        run: |
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "undefined" ]; then
+            echo "Could not read version from src-tauri/tauri.conf.json" >&2
+            exit 1
+          fi
+          DMG_NAME="NotepadLX_${VERSION}_aarch64.dmg"
+          DMG_PATH="src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/${DMG_NAME}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=${DMG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "dmg_path=${DMG_PATH}" >> "$GITHUB_OUTPUT"
+          echo "macOS build version: ${VERSION} (${DMG_NAME})"
+
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package.json', 'bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ runner.os }}-cargo
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+
+      - name: Generate Tauri icons
+        run: npm run tauri:icons
+
+      # Optional future enhancement: Apple Developer signing/notarization can be added
+      # with repository secrets (certificate, Apple ID/team, notarytool). The default
+      # build is ad-hoc signed via macOS.signingIdentity = "-" in src-tauri/tauri.conf.json.
+      - name: Build Tauri app and DMG (arm64)
+        env:
+          APPLE_SIGNING_IDENTITY: '-'
+        run: npm run tauri -- build --target aarch64-apple-darwin --bundles dmg
+
+      - name: Verify arm64 binary in the app bundle
+        run: |
+          # Tauri removes the temporary .app bundle after creating the DMG, so inspect
+          # the main executable inside the DMG itself.
+          DMG="${{ steps.version.outputs.dmg_path }}"
+          test -f "$DMG"
+          MOUNT_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/notepadlx-dmg-XXXXXX")"
+          trap 'hdiutil detach "$MOUNT_DIR" -quiet || true; rmdir "$MOUNT_DIR" || true' EXIT
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT_DIR"
+          MACOS_DIR="$MOUNT_DIR/NotepadLX.app/Contents/MacOS"
+          test -d "$MACOS_DIR"
+          APP_BIN="$MACOS_DIR/notepadlx"
+          test -f "$APP_BIN"
+          echo "Checking $APP_BIN"
+          file "$APP_BIN"
+          ARCHS="$(lipo -archs "$APP_BIN" | tr -d '[:space:]')"
+          echo "Architectures: $ARCHS"
+          test "$ARCHS" = "arm64"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotepadLX-macos-arm64-dmg
+          path: ${{ steps.version.outputs.dmg_path }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: >-
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+          (github.event_name == 'workflow_dispatch' && github.event.inputs.tag_name != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          name: NotepadLX ${{ github.event.inputs.tag_name || github.ref_name }}
+          generate_release_notes: true
+          body: |
+            macOS `.dmg` (arm64 / Apple Silicon) of **NotepadLX** for macOS 12 or newer. The app is
+            self-contained: FTP/FTPS/SFTP support is built in natively, and no external Node.js
+            or Python runtime is required.
+
+            ### Installation
+            1. Open `${{ steps.version.outputs.dmg_name }}` and drag `NotepadLX.app` to `Applications`.
+            2. The build is ad-hoc signed (no Apple notarization), so clear the Gatekeeper flag:
+               ```bash
+               xattr -cr /Applications/NotepadLX.app
+               ```
+            3. Open the app, or run `open -a NotepadLX` from a terminal.
+          files: |
+            ${{ steps.version.outputs.dmg_path }}

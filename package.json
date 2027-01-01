@@ -8,6 +8,9 @@
     "start": "node server.ts",
     "build": "vite build",
     "build:deb": "bash packaging/deb/build-deb.sh",
+    "tauri:icons": "tauri icon packaging/deb/notepadlx.svg --fit contain",
+    "build:macos": "npm run tauri:icons && tauri build --bundles dmg",
+    "tauri": "tauri",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
@@ -46,9 +49,13 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "ssh2-sftp-client": "^13.0.1",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/plugin-fs": "^2.0.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

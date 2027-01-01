@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
+src-tauri/sidecar/server.cjs
+src-tauri/sidecar/sea-prep.blob
+src-tauri/sidecar/sea-config.json
+src-tauri/icons/*
+!src-tauri/icons/README.md

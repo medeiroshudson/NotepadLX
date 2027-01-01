@@ -1,5 +1,6 @@
 import { EncodingType, EolType } from '../types/editor';
 import { applyEol } from './textTransforms';
+import { isTauriRuntime } from './tauriRuntime';
 
 interface FilePickerWritable {
   write: (data: Blob | Uint8Array | string) => Promise<void>;
@@ -13,6 +14,7 @@ interface PermissionDescriptorLike {
 export interface LocalFileHandle {
   readonly name: string;
   readonly kind: 'file';
+  readonly path?: string;
   getFile: () => Promise<File>;
   createWritable: () => Promise<FilePickerWritable>;
   queryPermission?: (desc?: PermissionDescriptorLike) => Promise<PermissionState>;
@@ -54,6 +56,44 @@ export function buildEncodedBlob(
   return new Blob(parts, { type: 'text/plain;charset=utf-8' });
 }
 
+export async function createTauriFileHandle(filePath: string): Promise<LocalFileHandle> {
+  const fs = await import('@tauri-apps/plugin-fs');
+  const name = filePath.split(/[\\/]/).pop() || filePath;
+
+  return {
+    name,
+    kind: 'file',
+    path: filePath,
+    getFile: async () => {
+      const bytes = await fs.readFile(filePath);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      return new File([copy.buffer], name, { type: 'text/plain' });
+    },
+    createWritable: async () => {
+      const chunks: Blob[] = [];
+      return {
+        write: async (data: Blob | Uint8Array | string) => {
+          if (data instanceof Blob) {
+            chunks.push(data);
+          } else if (typeof data === 'string') {
+            chunks.push(new Blob([data]));
+          } else {
+            const copy = new Uint8Array(data.byteLength);
+            copy.set(data);
+            chunks.push(new Blob([copy.buffer]));
+          }
+        },
+        close: async () => {
+          const blob = new Blob(chunks);
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          await fs.writeFile(filePath, bytes);
+        },
+      };
+    },
+  };
+}
+
 export async function writeToFileHandle(
   handle: LocalFileHandle,
   content: string,
@@ -81,12 +121,62 @@ function isPickerBlockedError(err: unknown): boolean {
   return err.name === 'SecurityError' || err.name === 'NotAllowedError';
 }
 
+async function saveFileWithTauri(
+  suggestedName: string,
+  content: string,
+  eol: EolType,
+  encoding: EncodingType
+): Promise<SavePickerResult> {
+  try {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const filePath = await save({ defaultPath: suggestedName, title: 'Save File' });
+    if (!filePath) {
+      return { status: 'cancelled' };
+    }
+    const handle = await createTauriFileHandle(filePath);
+    const saved = await writeToFileHandle(handle, content, eol, encoding);
+    if (!saved) {
+      return { status: 'error', message: 'Permission denied while writing file.' };
+    }
+    return { status: 'saved', handle, name: handle.name };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Failed to save file.',
+    };
+  }
+}
+
+async function openFilesWithTauri(): Promise<OpenPickerResult> {
+  try {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const selected = await open({ multiple: true, title: 'Open Files' });
+    if (selected === null) {
+      return { status: 'cancelled' };
+    }
+    const paths = Array.isArray(selected) ? selected : [selected];
+    const entries = await Promise.all(
+      paths.map(async (filePath) => {
+        const handle = await createTauriFileHandle(filePath);
+        return { file: await handle.getFile(), handle };
+      })
+    );
+    return { status: 'opened', entries };
+  } catch {
+    return { status: 'unsupported' };
+  }
+}
+
 export async function saveFileWithPicker(
   suggestedName: string,
   content: string,
   eol: EolType,
   encoding: EncodingType
 ): Promise<SavePickerResult> {
+  if (isTauriRuntime()) {
+    return saveFileWithTauri(suggestedName, content, eol, encoding);
+  }
+
   const win = typeof window !== 'undefined' ? (window as FilePickerWindow) : null;
   if (!win || typeof win.showSaveFilePicker !== 'function') {
     return { status: 'unsupported' };
@@ -116,6 +206,10 @@ export async function saveFileWithPicker(
 }
 
 export async function openFilesWithPicker(): Promise<OpenPickerResult> {
+  if (isTauriRuntime()) {
+    return openFilesWithTauri();
+  }
+
   const win = typeof window !== 'undefined' ? (window as FilePickerWindow) : null;
   if (!win || typeof win.showOpenFilePicker !== 'function') {
     return { status: 'unsupported' };
