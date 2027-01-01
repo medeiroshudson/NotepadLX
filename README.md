@@ -34,9 +34,12 @@ A lightweight, <b>Notepad++-inspired</b> code and text editor built for <b>Linux
 - [Supported Syntax Languages (18)](#supported-syntax-languages-18)
 - [Themes (5)](#themes-5)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
-- [Linux Installation (`.deb`)](#linux-installation-deb)
-- [Upgrading on Linux](#upgrading-on-linux)
-- [macOS Installation (`.dmg`)](#macos-installation-dmg)
+- [Installation](#installation)
+  - [Linux (`.deb`)](#linux-deb)
+  - [macOS (`.dmg`)](#macos-dmg)
+- [Updating](#updating)
+  - [Linux](#linux)
+  - [macOS](#macos)
 - [Local Development](#local-development)
 - [Environment Variables](#environment-variables)
 - [Automated Releases (GitHub Actions)](#automated-releases-github-actions)
@@ -167,7 +170,9 @@ Language detection runs automatically from file extensions, special filenames (`
 
 ---
 
-## Linux Installation (`.deb`)
+## Installation
+
+### Linux (`.deb`)
 
 Download the latest `.deb` from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab (or use the verified in-app download in **Help → Download .deb package (Linux)**) and install with `apt`:
 
@@ -192,7 +197,30 @@ apt install /home/YOUR_USER/Downloads/notepadlx_1.3.0_all.deb
 notepadlx path/to/file.txt
 ```
 
-### Upgrading on Linux
+### macOS (`.dmg`)
+
+Download the latest macOS `.dmg` (`NotepadLX_<version>_aarch64.dmg`) from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab, open it and drag `NotepadLX.app` to `Applications`. The desktop app is built with **Tauri v2** (native macOS menu bar, window and Dock integration) and runs on macOS 12 or newer. No external Node.js or Python runtime is required: FTP/FTPS/SFTP is implemented natively in Rust inside the app.
+
+**Build locally on macOS** (requires Node.js 22, the Rust stable toolchain and Xcode Command Line Tools):
+
+```bash
+npm install --legacy-peer-deps
+npm run build:macos
+```
+
+The command generates the Tauri icons from `packaging/deb/notepadlx.svg` and runs `tauri build --bundles dmg`. FTP/FTPS/SFTP support is implemented natively in Rust inside the app, with no external helper binary. The disk image is written to `src-tauri/target/release/bundle/dmg/` (the release build targets Apple Silicon arm64 and produces `NotepadLX_<version>_aarch64.dmg`, for example `NotepadLX_1.3.0_aarch64.dmg`).
+
+Builds are signed ad-hoc (no Apple Developer notarization), so Gatekeeper may block the first launch; clear the quarantine flag:
+
+```bash
+xattr -cr /Applications/NotepadLX.app
+```
+
+---
+
+## Updating
+
+### Linux
 
 NotepadLX is distributed as a standalone `.deb` package (not via an official APT repository). To upgrade, download the newer `.deb` and run `apt install` directly over the existing installation — no need to uninstall first:
 
@@ -202,26 +230,18 @@ sudo apt install ~/Downloads/notepadlx_1.3.0_all.deb
 
 *(If running as `root`, replace `~` with `/home/YOUR_USER`.)* Close and reopen NotepadLX afterward to load the updated version.
 
----
+### macOS
 
-## macOS Installation (`.dmg`)
+1. Quit NotepadLX with **`Cmd+Q`**.
+2. Download the latest `.dmg` (`NotepadLX_<version>_aarch64.dmg`) from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab.
+3. Open the `.dmg` and drag `NotepadLX.app` to `Applications`; choose **Replace** when prompted. Open tabs, settings and local recent files are preserved.
+4. For ad-hoc signed builds, clear the quarantine flag again:
 
-Download the latest macOS `.dmg` from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab, open it and drag `NotepadLX.app` to `Applications`. The desktop app is built with **Tauri v2** (native macOS menu bar, window and Dock integration) and runs on macOS 12 or newer. No external Node.js or Python runtime is required: FTP/FTPS/SFTP is implemented natively inside the app.
+   ```bash
+   xattr -cr /Applications/NotepadLX.app
+   ```
 
-**Build locally on macOS** (requires Node.js 22, the Rust stable toolchain and Xcode Command Line Tools):
-
-```bash
-npm install --legacy-peer-deps
-npm run build:macos
-```
-
-The command generates the Tauri icons from `packaging/deb/notepadlx.svg`, builds the FTP/FTPS/SFTP sidecar for the host target triple and runs `tauri build --bundles dmg`. The disk image is written to `src-tauri/target/release/bundle/dmg/` (for example `NotepadLX_1.3.0_x64.dmg` on Intel).
-
-Builds are signed ad-hoc (no Apple Developer notarization), so Gatekeeper may block the first launch; clear the quarantine flag:
-
-```bash
-xattr -cr /Applications/NotepadLX.app
-```
+5. Reopen NotepadLX.
 
 ---
 

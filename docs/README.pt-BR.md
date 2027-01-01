@@ -23,7 +23,9 @@ Editor de código e texto leve inspirado no **Notepad++**, desenvolvido para **L
 - **5 temas inclusos** — Adwaita Escuro (Linux), Clássico Claro (N++), Obsidian / Monokai, Nord e Solarized Claro.
 - **Barra lateral compacta** — ícones sempre visíveis à esquerda; clique para abrir ou recolher apenas o painel de conteúdo.
 
-## Instalação no Linux (`.deb`)
+## Instalação
+
+### Linux (`.deb`)
 
 Baixe a versão mais recente na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** do repositório (ou pelo menu **Ajuda → Baixar pacote .deb (Linux)** no app) e instale com:
 
@@ -44,6 +46,50 @@ Para abrir um arquivo direto pelo terminal:
 ```bash
 notepadlx caminho/do/arquivo.txt
 ```
+
+### macOS (`.dmg`)
+
+Baixe o `.dmg` mais recente do macOS (`NotepadLX_<versão>_aarch64.dmg`) na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)**, abra o arquivo e arraste `NotepadLX.app` para `Applications`. O app desktop é construído com **Tauri v2** (barra de menus nativa do macOS, integração com janela e Dock) e roda em macOS 12 ou mais recente. Não é necessário Node.js nem Python externos: FTP/FTPS/SFTP é implementado nativamente em Rust dentro do app.
+
+**Compilar localmente no macOS** (requer Node.js 22, Rust stable e Xcode Command Line Tools):
+
+```bash
+npm install --legacy-peer-deps
+npm run build:macos
+```
+
+O comando gera os ícones do Tauri a partir de `packaging/deb/notepadlx.svg` e executa `tauri build --bundles dmg`. FTP/FTPS/SFTP é implementado nativamente em Rust dentro do app, sem binário auxiliar externo. O disco `.dmg` é gerado em `src-tauri/target/release/bundle/dmg/` (o build de release mira Apple Silicon arm64 e produz `NotepadLX_<versão>_aarch64.dmg`, por exemplo `NotepadLX_1.3.0_aarch64.dmg`).
+
+Os builds são assinados ad-hoc (sem notarização da Apple), então o Gatekeeper pode bloquear a primeira execução; limpe o atributo de quarentena:
+
+```bash
+xattr -cr /Applications/NotepadLX.app
+```
+
+## Atualização
+
+### Linux
+
+O NotepadLX é distribuído como pacote `.deb` autônomo (não há repositório APT oficial). Para atualizar, baixe o `.deb` mais novo e rode `apt install` diretamente sobre a instalação existente, sem precisar desinstalar antes:
+
+```bash
+sudo apt install ~/Downloads/notepadlx_1.3.0_all.deb
+```
+
+*(Se estiver rodando como `root`, troque `~` por `/home/SEU_USUARIO`.)* Feche e reabra o NotepadLX depois para carregar a nova versão.
+
+### macOS
+
+1. Feche o NotepadLX com **`Cmd+Q`**.
+2. Baixe o `.dmg` mais recente (`NotepadLX_<versão>_aarch64.dmg`) na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)**.
+3. Abra o `.dmg` e arraste `NotepadLX.app` para `Applications`; escolha **Replace** (Substituir) quando solicitado. Abas abertas, configurações e recentes locais são preservados.
+4. Em builds ad-hoc, limpe o atributo de quarentena novamente:
+
+   ```bash
+   xattr -cr /Applications/NotepadLX.app
+   ```
+
+5. Reabra o NotepadLX.
 
 ## Desenvolvimento local
 
@@ -83,6 +129,8 @@ O workflow `.github/workflows/release-deb.yml` compila o projeto e publica o `.d
 3. Clique em **Run workflow** e confirme a tag (ex.: `v1.3.0`).
 
 Também dispara automaticamente ao enviar uma tag iniciada por `v` (ex.: `v1.3.0`).
+
+O workflow `.github/workflows/release-macos.yml` compila o app Tauri para Apple Silicon (`arm64`) em `macos-15-intel`, envia o `.dmg` como artefato e o publica em releases com tag (workflow **Build and Publish macOS Release (.dmg)**; o nome do `.dmg` usa a versão de `src-tauri/tauri.conf.json`). Também pode ser disparado manualmente em **Actions** ou pelo envio de uma tag `v*`.
 
 ## Licença
 
