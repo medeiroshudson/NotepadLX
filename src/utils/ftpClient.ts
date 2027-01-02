@@ -1,4 +1,5 @@
 import { FtpCredentials, FtpEntry, FtpProfile } from '../types/editor';
+import { isTauriRuntime } from './tauriRuntime';
 
 const PROFILES_KEY = 'notepadlx_ftp_profiles_v1';
 
@@ -46,6 +47,16 @@ function buildPayload(profile: FtpProfile, creds: FtpCredentials, extra: Record<
   };
 }
 
+async function invokeNative<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    return await invoke<T>(command, args);
+  } catch (err) {
+    if (err instanceof Error) throw err;
+    throw new Error(typeof err === 'string' ? err : String(err));
+  }
+}
+
 async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
@@ -68,14 +79,40 @@ async function postJson<T>(url: string, body: Record<string, unknown>): Promise<
   return data as T;
 }
 
-export async function checkFtpBackend(): Promise<boolean> {
+export interface FtpBackendCheck {
+  ok: boolean;
+  error?: string;
+}
+
+export async function checkFtpBackend(): Promise<FtpBackendCheck> {
   try {
-    const res = await fetch('/api/ftp/health', { cache: 'no-store' });
-    if (!res.ok) return false;
-    const data = await res.json();
-    return Boolean(data?.ok);
-  } catch {
-    return false;
+    if (isTauriRuntime()) {
+      const data = await invokeNative<{ ok?: boolean }>('ftp_health', {});
+      if (!data?.ok) {
+        return { ok: false, error: 'Native FTP/SFTP backend returned ok=false.' };
+      }
+      return { ok: true };
+    }
+    const res = await fetch('/api/ftp/health', { cache: 'no-store', credentials: 'same-origin' });
+    if (!res.ok) {
+      const snippet = (await res.text()).trim().slice(0, 200);
+      return {
+        ok: false,
+        error: `HTTP ${res.status}${snippet ? `: ${snippet}` : ''}`,
+      };
+    }
+    let data: { ok?: boolean } | null = null;
+    try {
+      data = JSON.parse(await res.text());
+    } catch {
+      return { ok: false, error: 'Resposta inválida do backend FTP/SFTP.' };
+    }
+    if (!data?.ok) {
+      return { ok: false, error: 'Health check do backend FTP/SFTP retornou ok=false.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -84,6 +121,12 @@ export async function ftpList(
   creds: FtpCredentials,
   remotePath: string
 ): Promise<{ path: string; entries: FtpEntry[] }> {
+  if (isTauriRuntime()) {
+    return invokeNative('ftp_list', {
+      connection: buildPayload(profile, creds, {}),
+      path: remotePath,
+    });
+  }
   return postJson('/api/ftp/list', buildPayload(profile, creds, { path: remotePath }));
 }
 
@@ -92,6 +135,12 @@ export async function ftpRead(
   creds: FtpCredentials,
   remotePath: string
 ): Promise<{ path: string; content: string }> {
+  if (isTauriRuntime()) {
+    return invokeNative('ftp_read', {
+      connection: buildPayload(profile, creds, {}),
+      path: remotePath,
+    });
+  }
   return postJson('/api/ftp/read', buildPayload(profile, creds, { path: remotePath }));
 }
 
@@ -101,6 +150,13 @@ export async function ftpWrite(
   remotePath: string,
   content: string
 ): Promise<{ ok: boolean; path: string; size: number }> {
+  if (isTauriRuntime()) {
+    return invokeNative('ftp_write', {
+      connection: buildPayload(profile, creds, {}),
+      path: remotePath,
+      content,
+    });
+  }
   return postJson('/api/ftp/write', buildPayload(profile, creds, { path: remotePath, content }));
 }
 
@@ -109,6 +165,12 @@ export async function ftpMkdir(
   creds: FtpCredentials,
   remotePath: string
 ): Promise<{ ok: boolean; path: string }> {
+  if (isTauriRuntime()) {
+    return invokeNative('ftp_mkdir', {
+      connection: buildPayload(profile, creds, {}),
+      path: remotePath,
+    });
+  }
   return postJson('/api/ftp/mkdir', buildPayload(profile, creds, { path: remotePath }));
 }
 
@@ -118,6 +180,13 @@ export async function ftpRename(
   fromPath: string,
   toPath: string
 ): Promise<{ ok: boolean; path: string }> {
+  if (isTauriRuntime()) {
+    return invokeNative('ftp_rename', {
+      connection: buildPayload(profile, creds, {}),
+      fromPath,
+      toPath,
+    });
+  }
   return postJson('/api/ftp/rename', buildPayload(profile, creds, { fromPath, toPath }));
 }
 
@@ -127,6 +196,13 @@ export async function ftpDelete(
   remotePath: string,
   isDir: boolean
 ): Promise<{ ok: boolean }> {
+  if (isTauriRuntime()) {
+    return invokeNative('ftp_delete', {
+      connection: buildPayload(profile, creds, {}),
+      path: remotePath,
+      isDir,
+    });
+  }
   return postJson('/api/ftp/delete', buildPayload(profile, creds, { path: remotePath, isDir }));
 }
 

@@ -7,6 +7,7 @@ import {
 } from '../types/editor';
 import { LANGUAGES, getLanguageMeta } from '../utils/languages';
 import { useI18n } from '../i18n/I18nContext';
+import { formatShortcut } from '../utils/platform';
 
 interface StatusBarProps {
   language: LanguageId;
@@ -125,7 +126,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           onClick={onOpenGotoLine}
           className="rounded px-1.5 py-0.5 whitespace-nowrap hover:underline"
           style={{ color: 'var(--npp-text)' }}
-          title={t.status.gotoLine}
+          title={formatShortcut(t.status.gotoLine)}
         >
           {t.status.lineShort} {stats.line}, {t.status.colShort} {stats.column}
           {stats.selectionLength > 0 && ` · ${t.status.selShort} ${stats.selectionLength} (${stats.selectedLines}L)`}
@@ -271,7 +272,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onZoomReset}
           className="hidden rounded px-1 py-0.5 whitespace-nowrap hover:underline sm:inline"
-          title={t.status.resetZoom}
+          title={formatShortcut(t.status.resetZoom)}
         >
           {zoomPercent}%
         </button>

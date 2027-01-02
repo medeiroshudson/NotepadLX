@@ -21,6 +21,7 @@ import {
 import { getLanguageMeta } from '../utils/languages';
 import { FtpPanel } from './FtpPanel';
 import { useI18n } from '../i18n/I18nContext';
+import { formatShortcut } from '../utils/platform';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -135,6 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         backgroundColor: 'var(--npp-surface)',
         borderColor: 'var(--npp-border)',
       }}
+      data-app-context-menu="sidebar"
     >
       {/* Slim vertical icon rail */}
       <div
@@ -253,6 +255,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   return (
                     <div
                       key={tab.id}
+                      data-context-tab-id={tab.id}
+                      data-context-tab-name={tab.name}
                       onClick={() => onSelectTab(tab.id)}
                       className="group flex cursor-pointer items-center justify-between gap-1.5 rounded px-2 py-1.5 transition-colors"
                       style={{
@@ -414,7 +418,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ))}
               {bookmarkEntries.length === 0 && (
                 <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
-                  {t.sidebar.noBookmarksHint}
+                  {formatShortcut(t.sidebar.noBookmarksHint)}
                 </p>
               )}
             </div>
@@ -489,7 +493,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               {searchMatches.length === 0 && (
                 <p className="px-2 py-4 text-[11px] leading-relaxed" style={{ color: 'var(--npp-text-subtle)' }}>
-                  {t.sidebar.noSearchHint}
+                  {formatShortcut(t.sidebar.noSearchHint)}
                 </p>
               )}
             </div>

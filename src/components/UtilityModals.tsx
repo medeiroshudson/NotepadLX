@@ -5,6 +5,8 @@ import { countWords, generateUuid, sha256Hex } from '../utils/textTransforms';
 import { getLanguageMeta } from '../utils/languages';
 import { DEB_FILE_NAME, downloadDebPackage } from '../utils/debDownload';
 import { useI18n } from '../i18n/I18nContext';
+import { formatShortcut, isLinuxPlatform } from '../utils/platform';
+import { isTauriRuntime } from '../utils/tauriRuntime';
 
 interface ModalShellProps {
   title: string;
@@ -260,7 +262,7 @@ export const ShortcutsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 borderColor: 'var(--npp-border)',
               }}
             >
-              {key}
+              {formatShortcut(key)}
             </kbd>
           </div>
         ))}
@@ -273,6 +275,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { t, fmt } = useI18n();
   const [dlState, setDlState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
   const [dlMessage, setDlMessage] = useState<string>('');
+  const showDebInstall = !isTauriRuntime() || isLinuxPlatform();
 
   const handleDownload = async () => {
     setDlState('loading');
@@ -306,6 +309,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         <p style={{ color: 'var(--npp-text-muted)' }}>{t.modals.aboutDesc}</p>
 
+        {showDebInstall && (
         <div
           className="space-y-2 rounded border p-3"
           style={{
@@ -347,6 +351,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             <span className="font-mono">notepadlx arquivo.sh</span>.
           </p>
         </div>
+        )}
 
         <p className="text-[11px]" style={{ color: 'var(--npp-text-subtle)' }}>
           {t.modals.aboutPrivacy}

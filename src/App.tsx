@@ -26,6 +26,7 @@ import { detectLanguageFromFile, extractFunctionSymbols, getLanguageMeta } from 
 import { isSchemeDark } from './utils/themes';
 import { useI18n } from './i18n/I18nContext';
 import { getLocaleOption, LocaleId } from './i18n/types';
+import { buildNativeMenuLabels } from './i18n/nativeLabels';
 import {
   decodeBase64,
   detectEol,
@@ -53,11 +54,13 @@ import {
 } from './utils/storage';
 import { downloadDebPackage } from './utils/debDownload';
 import {
+  createTauriFileHandle,
   LocalFileHandle,
   openFilesWithPicker,
   saveFileWithPicker,
   writeToFileHandle,
 } from './utils/fileSystem';
+import { isTauriRuntime, registerRecentDocument } from './utils/tauriRuntime';
 import {
   ftpWrite,
   loadFtpProfiles,
@@ -110,6 +113,8 @@ function buildSearchRegex(query: string, opts: FindOptions): RegExp | null {
 
 export default function App() {
   const { t, fmt, setLocale } = useI18n();
+  const nativeLabels = useMemo(() => buildNativeMenuLabels(t), [t]);
+  const isDesktopApp = isTauriRuntime();
   const initial = useMemo(() => loadSession(), []);
   const [tabs, setTabs] = useState<EditorTab[]>(initial.tabs);
   const [activeTabId, setActiveTabId] = useState<string>(initial.activeTabId);
@@ -155,11 +160,13 @@ export default function App() {
   const primaryEditorRef = useRef<EditorPaneHandle>(null);
   const secondaryEditorRef = useRef<EditorPaneHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tabsRef = useRef<EditorTab[]>(tabs);
+  const openQueueRef = useRef<Promise<void>>(Promise.resolve());
   const fileHandlesRef = useRef<Map<string, LocalFileHandle>>(new Map());
   const untitledCounterRef = useRef(1);
   const toastIdRef = useRef(1);
 
-  // When launched via the installed Linux .deb with file arguments, open them automatically
+  // When launched with file arguments by a desktop launcher, open them automatically
   useEffect(() => {
     const win = window as Window & {
       __NOTEPADLX_INITIAL_FILES__?: Array<{ name: string; path?: string; content: string }>;
@@ -238,6 +245,10 @@ export default function App() {
   }, [tabs, activeTabId]);
 
   useEffect(() => {
+    tabsRef.current = tabs;
+  }, [tabs]);
+
+  useEffect(() => {
     saveSettings(settings);
   }, [settings]);
 
@@ -248,6 +259,13 @@ export default function App() {
   useEffect(() => {
     saveRecentNames(recentNames);
   }, [recentNames]);
+
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke('sync_native_menu', { labels: nativeLabels }))
+      .catch(() => undefined);
+  }, [isDesktopApp, nativeLabels]);
 
   const updateTab = useCallback((id: string, patch: Partial<EditorTab>) => {
     setTabs((prev) =>
@@ -287,52 +305,123 @@ export default function App() {
   }, [notify, t, fmt]);
 
   const handleFilesList = useCallback(
-    async (fileList: FileList | File[], handles?: Array<LocalFileHandle | undefined>) => {
-      const files = Array.from(fileList);
-      if (files.length === 0) return;
+    (fileList: FileList | File[], handles?: Array<LocalFileHandle | undefined>) => {
+      const run = async () => {
+        const files = Array.from(fileList);
+        if (files.length === 0) return;
 
-      const created: EditorTab[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        try {
-          const raw = await file.text();
-          const eol = detectEol(raw);
-          const lf = normalizeToLf(raw);
-          const lang = detectLanguageFromFile(file.name, lf);
-          const tab = makeNewTab(untitledCounterRef.current++, {
-            name: file.name,
-            content: lf,
-            savedContent: lf,
-            language: lang,
-            eol,
-            encoding: 'UTF-8',
-          });
-          const handle = handles?.[i];
-          if (handle) {
-            fileHandlesRef.current.set(tab.id, handle);
+        let invoke: typeof import('@tauri-apps/api/core').invoke | null = null;
+        if (isDesktopApp) {
+          try {
+            const core = await import('@tauri-apps/api/core');
+            invoke = core.invoke;
+          } catch {
+            invoke = null;
           }
-          created.push(tab);
-        } catch {
-          notify(fmt(t.app.cannotReadFile, { name: file.name }), 'error');
         }
-      }
+        const pathKey = (path: string) => path.normalize('NFC');
+        const resolvePath = async (path: string): Promise<string> => {
+          if (!invoke) return path;
+          try {
+            const normalized = await invoke<string>('normalize_file_path', { path });
+            return typeof normalized === 'string' && normalized.length > 0 ? normalized : path;
+          } catch {
+            return path;
+          }
+        };
 
-      if (created.length > 0) {
-        setTabs((prev) => [...prev, ...created]);
-        setActiveTabId(created[created.length - 1].id);
-        setRecentNames((prev) => {
-          const names = [...created.map((c) => c.name), ...prev];
-          return Array.from(new Set(names)).slice(0, 12);
-        });
-        notify(
-          created.length === 1
-            ? fmt(t.app.openedOneFile, { name: created[0].name })
-            : fmt(t.app.openedManyFiles, { count: created.length }),
-          'success'
+        const knownPaths = new Map<string, EditorTab>();
+        const existingEntries = await Promise.all(
+          tabsRef.current
+            .filter((tab): tab is EditorTab & { filePath: string } => Boolean(tab.filePath))
+            .map(async (tab) => ({
+              tab,
+              original: pathKey(tab.filePath),
+              resolved: pathKey(await resolvePath(tab.filePath)),
+            }))
         );
-      }
+        for (const entry of existingEntries) {
+          knownPaths.set(entry.original, entry.tab);
+          knownPaths.set(entry.resolved, entry.tab);
+        }
+
+        const created: EditorTab[] = [];
+        const openedExisting: EditorTab[] = [];
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const handle = handles?.[i];
+          const rawPath = handle?.path;
+          const filePath = rawPath ? await resolvePath(rawPath) : undefined;
+          if (filePath) {
+            const existing = knownPaths.get(pathKey(filePath));
+            if (existing) {
+              openedExisting.push(existing);
+              continue;
+            }
+          }
+          try {
+            const raw = await file.text();
+            const eol = detectEol(raw);
+            const lf = normalizeToLf(raw);
+            const lang = detectLanguageFromFile(file.name, lf);
+            const tab = makeNewTab(untitledCounterRef.current++, {
+              name: file.name,
+              filePath,
+              content: lf,
+              savedContent: lf,
+              language: lang,
+              eol,
+              encoding: 'UTF-8',
+            });
+            if (handle) {
+              fileHandlesRef.current.set(tab.id, handle);
+              if (filePath) {
+                registerRecentDocument(filePath);
+                knownPaths.set(pathKey(filePath), tab);
+                if (rawPath) {
+                  knownPaths.set(pathKey(rawPath), tab);
+                }
+              }
+            }
+            created.push(tab);
+          } catch {
+            notify(fmt(t.app.cannotReadFile, { name: file.name }), 'error');
+          }
+        }
+
+        if (openedExisting.length > 0) {
+          const target = openedExisting[openedExisting.length - 1];
+          setActiveTabId(target.id);
+          setFocusedPane('primary');
+          notify(fmt(t.app.alreadyOpen, { name: target.name }), 'info');
+        }
+
+        if (created.length > 0) {
+          // Keep the ref in sync immediately so queued opens see these tabs before
+          // React commits the state update and runs the sync effect.
+          tabsRef.current = [...tabsRef.current, ...created];
+          setTabs((prev) => [...prev, ...created]);
+          setActiveTabId(created[created.length - 1].id);
+          setRecentNames((prev) => {
+            const names = [...created.map((c) => c.name), ...prev];
+            return Array.from(new Set(names)).slice(0, 12);
+          });
+          notify(
+            created.length === 1
+              ? fmt(t.app.openedOneFile, { name: created[0].name })
+              : fmt(t.app.openedManyFiles, { count: created.length }),
+            'success'
+          );
+        }
+      };
+
+      // Serialize file opens so rapid Dock/picker events cannot both create a tab
+      // for the same file before the first one updates the open-tab index.
+      const next = openQueueRef.current.then(run, run);
+      openQueueRef.current = next.catch(() => undefined);
+      return next;
     },
-    [notify, t, fmt]
+    [isDesktopApp, notify, t, fmt]
   );
 
   const handleOpenFiles = useCallback(async () => {
@@ -347,6 +436,58 @@ export default function App() {
       result.entries.map((e) => e.handle)
     );
   }, [handleFilesList]);
+
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    const openDesktopPaths = async (paths: string[]) => {
+      if (!Array.isArray(paths) || paths.length === 0) return;
+      const handles: LocalFileHandle[] = [];
+      const files: File[] = [];
+      for (const filePath of paths) {
+        try {
+          const handle = await createTauriFileHandle(filePath);
+          files.push(await handle.getFile());
+          handles.push(handle);
+        } catch {
+          // Skip files that were removed or cannot be read.
+        }
+      }
+      if (files.length === 0) return;
+      await handleFilesList(files, handles);
+    };
+
+    const setup = async () => {
+      try {
+        const [{ listen }, { invoke }] = await Promise.all([
+          import('@tauri-apps/api/event'),
+          import('@tauri-apps/api/core'),
+        ]);
+        const stop = await listen<string[]>('desktop://open-files', (event) => {
+          void openDesktopPaths(event.payload);
+        });
+        if (disposed) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+        const pending = await invoke<string[]>('frontend_ready');
+        if (!disposed) {
+          await openDesktopPaths(pending);
+        }
+      } catch {
+        // The native desktop bridge is only present in Tauri builds.
+      }
+    };
+
+    void setup();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [handleFilesList, isDesktopApp]);
 
   const handleSaveFtpProfiles = useCallback((next: FtpProfile[]) => {
     setFtpProfiles(next);
@@ -426,7 +567,11 @@ export default function App() {
           name: result.name,
           language: lang,
           savedContent: tab.content,
+          filePath: result.handle.path,
         });
+        if (result.handle.path) {
+          registerRecentDocument(result.handle.path);
+        }
       }
       setRecentNames((prev) => Array.from(new Set([result.name, ...prev])).slice(0, 12));
       notify(fmt(t.app.savedToDisk, { name: result.name }), 'success');
@@ -472,7 +617,10 @@ export default function App() {
         try {
           const granted = await writeToFileHandle(existingHandle, tab.content, tab.eol, tab.encoding);
           if (granted) {
-            updateTab(tab.id, { savedContent: tab.content });
+            updateTab(tab.id, { savedContent: tab.content, filePath: existingHandle.path });
+            if (existingHandle.path) {
+              registerRecentDocument(existingHandle.path);
+            }
             notify(fmt(t.app.savedToDisk, { name: existingHandle.name }), 'success');
             return true;
           }
@@ -491,7 +639,11 @@ export default function App() {
           name: picked.name,
           language: lang,
           savedContent: tab.content,
+          filePath: picked.handle.path,
         });
+        if (picked.handle.path) {
+          registerRecentDocument(picked.handle.path);
+        }
         setRecentNames((prev) => Array.from(new Set([picked.name, ...prev])).slice(0, 12));
         notify(fmt(t.app.savedToDisk, { name: picked.name }), 'success');
         return true;
@@ -938,11 +1090,19 @@ export default function App() {
     });
   }, []);
 
-  // Global keyboard shortcuts matching Notepad++ on Linux
+  // Global keyboard shortcuts for browser/.deb; Tauri builds use the native menu accelerators.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
+
+      if (isDesktopApp) {
+        if (mod && !e.shiftKey && !e.altKey && key === '\\') {
+          e.preventDefault();
+          handleToggleSplit();
+        }
+        return;
+      }
 
       if (e.key === 'F11') {
         e.preventDefault();
@@ -1021,7 +1181,340 @@ export default function App() {
     handleZoom,
     handleToggleBookmarkLine,
     handleNextBookmark,
+    isDesktopApp,
   ]);
+
+  const handleNativeMenuAction = useCallback(
+    (action: string) => {
+      if (action.startsWith('toggle-setting:')) {
+        const key = action.slice('toggle-setting:'.length) as keyof EditorSettings;
+        if (key in settings) handleToggleSetting(key);
+        return;
+      }
+      if (action.startsWith('set-theme:')) {
+        handleSetTheme(action.slice('set-theme:'.length) as ColorSchemeId);
+        return;
+      }
+      if (action.startsWith('set-locale:')) {
+        const next = action.slice('set-locale:'.length) as LocaleId;
+        setLocale(next);
+        const opt = getLocaleOption(next);
+        notify(fmt(t.app.uiLanguageChanged, { lang: opt.label }), 'info');
+        return;
+      }
+      if (action.startsWith('lang:')) {
+        const lang = action.slice('lang:'.length) as LanguageId;
+        updateTab(effectiveTab.id, { language: lang });
+        const label = lang === 'plaintext' ? t.languages.plaintext : getLanguageMeta(lang).label;
+        notify(fmt(t.app.languageChanged, { lang: label }), 'info');
+        return;
+      }
+      if (action.startsWith('enc:')) {
+        const enc = action.slice('enc:'.length) as EncodingType;
+        updateTab(effectiveTab.id, { encoding: enc });
+        notify(fmt(t.app.encodingChanged, { enc }), 'info');
+        return;
+      }
+      if (action.startsWith('eol:')) {
+        const eol = action.slice('eol:'.length) as EolType;
+        updateTab(effectiveTab.id, { eol });
+        notify(fmt(t.app.eolUpdated, { eol }), 'info');
+        return;
+      }
+
+      switch (action) {
+        case 'new-tab':
+          handleNewTab();
+          break;
+        case 'open-files':
+          void handleOpenFiles();
+          break;
+        case 'save':
+          void saveTab(effectiveTab);
+          break;
+        case 'save-as':
+          void saveTabAs(effectiveTab);
+          break;
+        case 'save-all':
+          void handleSaveAll();
+          break;
+        case 'reload-tab':
+          updateTab(effectiveTab.id, { content: effectiveTab.savedContent });
+          notify(fmt(t.app.restoredTab, { name: effectiveTab.name }), 'info');
+          break;
+        case 'close-tab':
+          requestCloseTab(effectiveTab.id);
+          break;
+        case 'close-all':
+          handleCloseAll();
+          break;
+        case 'undo':
+          activeEditorRef.current?.undo();
+          break;
+        case 'redo':
+          activeEditorRef.current?.redo();
+          break;
+        case 'select-all':
+          activeEditorRef.current?.selectAll();
+          break;
+        case 'duplicate-line':
+          runMacroAction('duplicateLine');
+          break;
+        case 'delete-line':
+          runMacroAction('deleteLine');
+          break;
+        case 'move-line-up':
+          activeEditorRef.current?.moveLineUp();
+          break;
+        case 'move-line-down':
+          activeEditorRef.current?.moveLineDown();
+          break;
+        case 'toggle-comment':
+          runMacroAction('toggleComment');
+          break;
+        case 'join-lines':
+          runMacroAction('joinLines');
+          break;
+        case 'sort-asc':
+          runMacroAction('sortAsc');
+          break;
+        case 'sort-desc':
+          runMacroAction('sortDesc');
+          break;
+        case 'remove-duplicates':
+          runMacroAction('removeDuplicateLines');
+          break;
+        case 'remove-empty':
+          runMacroAction('removeEmptyLines');
+          break;
+        case 'trim-trailing':
+          runMacroAction('trimTrailing');
+          break;
+        case 'to-upper':
+          runMacroAction('toUpper');
+          break;
+        case 'to-lower':
+          runMacroAction('toLower');
+          break;
+        case 'to-title':
+          runMacroAction('toTitle');
+          break;
+        case 'tabs-to-spaces':
+          runMacroAction('tabsToSpaces');
+          break;
+        case 'spaces-to-tabs':
+          runMacroAction('spacesToTabs');
+          break;
+        case 'find':
+          handleOpenFind('find');
+          break;
+        case 'replace':
+          handleOpenFind('replace');
+          break;
+        case 'find-in-files':
+          handleOpenFind('findInFiles');
+          break;
+        case 'goto-line':
+          handleOpenFind('gotoLine');
+          break;
+        case 'toggle-bookmark':
+          handleToggleBookmarkLine(effectiveTab.id, cursorStats.line);
+          break;
+        case 'next-bookmark':
+          handleNextBookmark();
+          break;
+        case 'clear-bookmarks':
+          updateTab(effectiveTab.id, { bookmarks: [] });
+          notify(t.app.clearedBookmarks, 'info');
+          break;
+        case 'toggle-split':
+          handleToggleSplit();
+          break;
+        case 'toggle-focus':
+          setFocusMode((f) => !f);
+          break;
+        case 'zoom-in':
+          handleZoom(1);
+          break;
+        case 'zoom-out':
+          handleZoom(-1);
+          break;
+        case 'zoom-reset':
+          handleZoom('reset');
+          break;
+        case 'format-json':
+          runMacroAction('formatJson');
+          break;
+        case 'minify-json':
+          runMacroAction('minifyJson');
+          break;
+        case 'base64-encode':
+          activeEditorRef.current?.applyTransform(encodeBase64);
+          notify(t.app.base64Encoded, 'success');
+          break;
+        case 'base64-decode': {
+          const selected = activeEditorRef.current?.getSelectedText();
+          const input = selected || effectiveTab.content;
+          const res = decodeBase64(input);
+          if (res.ok) {
+            activeEditorRef.current?.applyTransform(() => res.value);
+            notify(t.app.base64Decoded, 'success');
+          } else {
+            notify(res.error, 'error');
+          }
+          break;
+        }
+        case 'url-encode':
+          activeEditorRef.current?.applyTransform(encodeURIComponent);
+          break;
+        case 'url-decode':
+          activeEditorRef.current?.applyTransform((text) => {
+            try {
+              return decodeURIComponent(text);
+            } catch {
+              return text;
+            }
+          });
+          break;
+        case 'open-diff':
+          setDialogTabId(effectiveTab.id);
+          setDialog('diff');
+          break;
+        case 'open-ftp':
+          setSettings((s) => ({ ...s, showSidebar: true, sidebarTab: 'ftp' }));
+          break;
+        case 'open-stats':
+          setDialog('stats');
+          break;
+        case 'open-hash-uuid':
+          setDialog('hashUuid');
+          break;
+        case 'export-html':
+          exportAsHtmlFile(
+            effectiveTab.name,
+            effectiveTab.content,
+            isSchemeDark(settings.colorScheme)
+          );
+          notify(fmt(t.app.exportedHtml, { name: effectiveTab.name }), 'success');
+          break;
+        case 'toggle-macro-record':
+          toggleMacroRecord();
+          break;
+        case 'play-macro':
+          playMacro();
+          break;
+        case 'shortcuts':
+          setDialog('shortcuts');
+          break;
+        case 'download-deb':
+          downloadDebPackage().then((res) => {
+            if (res.ok) {
+              notify(fmt(t.app.debDownloaded, { size: Math.round(res.sizeBytes / 1024) }), 'success');
+            } else {
+              notify(res.reason, 'error');
+            }
+          });
+          break;
+        case 'about':
+          setDialog('about');
+          break;
+        default:
+          break;
+      }
+    },
+    [
+      activeEditorRef,
+      cursorStats.line,
+      effectiveTab,
+      fmt,
+      handleCloseAll,
+      handleNextBookmark,
+      handleNewTab,
+      handleOpenFiles,
+      handleOpenFind,
+      handleSaveAll,
+      handleSetTheme,
+      handleToggleBookmarkLine,
+      handleToggleSetting,
+      handleToggleSplit,
+      handleZoom,
+      notify,
+      playMacro,
+      requestCloseTab,
+      runMacroAction,
+      saveTab,
+      saveTabAs,
+      setLocale,
+      settings,
+      t,
+      toggleMacroRecord,
+      updateTab,
+    ]
+  );
+
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import('@tauri-apps/api/event')
+      .then(async ({ listen }) => {
+        const stop = await listen<string>('menu-action', (event) => {
+          handleNativeMenuAction(event.payload);
+        });
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [handleNativeMenuAction, isDesktopApp]);
+
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./utils/tauriContextMenu')
+      .then(({ installGlobalContextMenu }) => {
+        if (cancelled) return;
+        dispose = installGlobalContextMenu(
+          {
+            onNewTab: handleNewTab,
+            onOpenFiles: handleOpenFiles,
+            onCloseTab: (tabId) => requestCloseTab(tabId),
+            onCloseOthers: (tabId) => handleCloseOthers(tabId),
+          },
+          nativeLabels
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, [isDesktopApp, handleNewTab, handleOpenFiles, requestCloseTab, handleCloseOthers, nativeLabels]);
+
+  const handleEditorContextMenu = useCallback(
+    (event: React.MouseEvent) => {
+      if (!isDesktopApp) return;
+      event.preventDefault();
+      void import('./utils/tauriContextMenu')
+        .then(({ showEditorContextMenu }) =>
+          showEditorContextMenu(
+            {
+              onSelectAll: () => activeEditorRef.current?.selectAll(),
+              onFind: () => handleOpenFind('find'),
+              onReplace: () => handleOpenFind('replace'),
+              onGotoLine: () => handleOpenFind('gotoLine'),
+            },
+            nativeLabels
+          )
+        )
+        .catch(() => undefined);
+    },
+    [activeEditorRef, handleOpenFind, isDesktopApp, nativeLabels]
+  );
 
   // Drag & drop local files anywhere onto the app window
   const handleDragOver = (e: React.DragEvent) => {
@@ -1065,8 +1558,8 @@ export default function App() {
         }}
       />
 
-      {/* Top menu bar (hidden in focus mode) */}
-      {!focusMode && (
+      {/* Top menu bar (hidden in focus mode and in Tauri, which uses the native menu) */}
+      {!focusMode && !isDesktopApp && (
         <MenuBar
           settings={settings}
           activeLanguage={effectiveTab.language}
@@ -1321,7 +1814,10 @@ export default function App() {
         )}
 
         {/* Editor Area (Single or Split View) */}
-        <main className="flex min-w-0 flex-1 overflow-hidden">
+        <main
+          className="flex min-w-0 flex-1 overflow-hidden"
+          onContextMenu={handleEditorContextMenu}
+        >
           {/* Primary Pane */}
           <div
             className={`flex min-w-0 flex-1 flex-col overflow-hidden ${splitView ? 'border-r' : ''}`}

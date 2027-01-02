@@ -29,15 +29,15 @@ export const INITIAL_TABS: EditorTab[] = [
     encoding: 'UTF-8',
     bookmarks: [1],
     lastModified: Date.now(),
-    savedContent: `# NotepadLX — Editor de Código para Linux
+    savedContent: `# NotepadLX — Editor de Código
 
-Um editor leve, rápido e produtivo inspirado no **Notepad++** do Windows, pensado para o fluxo de trabalho no Linux.
+Um editor leve, rápido e produtivo inspirado no **Notepad++** do Windows, pensado para o seu fluxo de trabalho multiplataforma.
 
 ## Recursos principais
 
 - **Abas múltiplas** com arrastar para reordenar, clique do meio para fechar e salvamento automático da sessão
 - **Destaque de sintaxe** para 18 linguagens (Bash, Python, JS/TS, C/C++, SQL, JSON, YAML, Rust, Go, PHP e mais)
-- **Conversão LF / CRLF / CR** com um clique na barra inferior — ideal para editar arquivos entre Linux e Windows
+- **Conversão LF / CRLF / CR** com um clique na barra inferior — ideal para editar arquivos entre sistemas diferentes
 - **Vista dividida** (\`Ctrl+\\\`) e **Comparação lado a lado (Diff)** entre duas abas abertas
 - **Localizar e Substituir** com expressões regulares, palavra inteira, busca em todas as abas e marcadores (\`Ctrl+F2\`)
 - **Lista de funções**, **Mapa do documento** e **Macro** (gravar e reproduzir transformações)
@@ -58,15 +58,15 @@ Um editor leve, rápido e produtivo inspirado no **Notepad++** do Windows, pensa
 | \`Ctrl+\\\` | Alternar vista dividida |
 | \`F11\` | Modo foco (tela cheia do editor) |
 `,
-    content: `# NotepadLX — Editor de Código para Linux
+    content: `# NotepadLX — Editor de Código
 
-Um editor leve, rápido e produtivo inspirado no **Notepad++** do Windows, pensado para o fluxo de trabalho no Linux.
+Um editor leve, rápido e produtivo inspirado no **Notepad++** do Windows, pensado para o seu fluxo de trabalho multiplataforma.
 
 ## Recursos principais
 
 - **Abas múltiplas** com arrastar para reordenar, clique do meio para fechar e salvamento automático da sessão
 - **Destaque de sintaxe** para 18 linguagens (Bash, Python, JS/TS, C/C++, SQL, JSON, YAML, Rust, Go, PHP e mais)
-- **Conversão LF / CRLF / CR** com um clique na barra inferior — ideal para editar arquivos entre Linux e Windows
+- **Conversão LF / CRLF / CR** com um clique na barra inferior — ideal para editar arquivos entre sistemas diferentes
 - **Vista dividida** (\`Ctrl+\\\`) e **Comparação lado a lado (Diff)** entre duas abas abertas
 - **Localizar e Substituir** com expressões regulares, palavra inteira, busca em todas as abas e marcadores (\`Ctrl+F2\`)
 - **Lista de funções**, **Mapa do documento** e **Macro** (gravar e reproduzir transformações)

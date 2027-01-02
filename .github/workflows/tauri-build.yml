@@ -1,0 +1,137 @@
+# Reusable workflow that builds a Tauri app bundle and uploads it as an artifact.
+#
+# Callers keep their platform-specific triggers, verification and release
+# publishing; this workflow only handles the common checkout, toolchains,
+# dependency installation, build and artifact upload steps.
+
+on:
+  workflow_call:
+    inputs:
+      runs_on:
+        description: 'Runner label used for the build job'
+        required: true
+        type: string
+      target:
+        description: 'Rust target triple (optional; empty builds for the host)'
+        required: false
+        default: ''
+        type: string
+      bundles:
+        description: 'Tauri bundle formats passed to --bundles'
+        required: true
+        type: string
+      artifact_name:
+        description: 'Name of the uploaded artifact'
+        required: true
+        type: string
+      artifact_path:
+        description: 'Path or glob of the file(s) to upload; supports {version} and {target} placeholders'
+        required: true
+        type: string
+      apple_signing_identity:
+        description: 'Apple signing identity (optional; empty leaves APPLE_SIGNING_IDENTITY unset)'
+        required: false
+        default: ''
+        type: string
+    outputs:
+      version:
+        description: 'App version read from src-tauri/tauri.conf.json'
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runs_on }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package.json', 'bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.target }}
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ runner.os }}-cargo
+
+      - name: Read app version from tauri.conf.json
+        id: version
+        run: |
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "undefined" ]; then
+            echo "Could not read version from src-tauri/tauri.conf.json" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Tauri build version: ${VERSION}"
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+
+      - name: Generate Tauri icons
+        run: npm run tauri:icons
+
+      # Optional future enhancement: Apple Developer signing/notarization can be added
+      # with repository secrets (certificate, Apple ID/team, notarytool). The default
+      # build is ad-hoc signed via macOS.signingIdentity = "-" in src-tauri/tauri.conf.json.
+      - name: Build Tauri app
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ inputs.apple_signing_identity }}
+          TARGET: ${{ inputs.target }}
+          BUNDLES: ${{ inputs.bundles }}
+        run: |
+          if [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            unset APPLE_SIGNING_IDENTITY
+          else
+            export APPLE_SIGNING_IDENTITY
+          fi
+          ARGS=(--bundles "$BUNDLES")
+          if [ -n "$TARGET" ]; then
+            ARGS+=(--target "$TARGET")
+          fi
+          npm run tauri -- build "${ARGS[@]}"
+
+      - name: Resolve artifact path
+        id: artifact
+        env:
+          ARTIFACT_PATH: ${{ inputs.artifact_path }}
+          TARGET: ${{ inputs.target }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          RESOLVED="$ARTIFACT_PATH"
+          RESOLVED="${RESOLVED//\{version\}/$VERSION}"
+          RESOLVED="${RESOLVED//\{target\}/$TARGET}"
+          echo "path=$RESOLVED" >> "$GITHUB_OUTPUT"
+          echo "Resolved artifact path: $RESOLVED"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ steps.artifact.outputs.path }}
+          if-no-files-found: error

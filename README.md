@@ -34,8 +34,12 @@ A lightweight, <b>Notepad++-inspired</b> code and text editor built for <b>Linux
 - [Supported Syntax Languages (18)](#supported-syntax-languages-18)
 - [Themes (5)](#themes-5)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
-- [Linux Installation (`.deb`)](#linux-installation-deb)
-- [Upgrading on Linux](#upgrading-on-linux)
+- [Installation](#installation)
+  - [Linux (`.deb`)](#linux-deb)
+  - [macOS (`.dmg`)](#macos-dmg)
+- [Updating](#updating)
+  - [Linux](#linux)
+  - [macOS](#macos)
 - [Local Development](#local-development)
 - [Environment Variables](#environment-variables)
 - [Automated Releases (GitHub Actions)](#automated-releases-github-actions)
@@ -166,7 +170,9 @@ Language detection runs automatically from file extensions, special filenames (`
 
 ---
 
-## Linux Installation (`.deb`)
+## Installation
+
+### Linux (`.deb`)
 
 Download the latest `.deb` from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab (or use the verified in-app download in **Help → Download .deb package (Linux)**) and install with `apt`:
 
@@ -191,7 +197,30 @@ apt install /home/YOUR_USER/Downloads/notepadlx_1.3.0_all.deb
 notepadlx path/to/file.txt
 ```
 
-### Upgrading on Linux
+### macOS (`.dmg`)
+
+Download the latest macOS `.dmg` (`NotepadLX_<version>_aarch64.dmg`) from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab, open it and drag `NotepadLX.app` to `Applications`.
+
+**Build locally on macOS** (requires Node.js 22, the Rust stable toolchain and Xcode Command Line Tools):
+
+```bash
+npm install --legacy-peer-deps
+npm run build:macos
+```
+
+The command generates the Tauri icons from `packaging/deb/notepadlx.svg` and runs `tauri build --bundles dmg`. The disk image is written to `src-tauri/target/release/bundle/dmg/` (the release build targets Apple Silicon arm64 and produces `NotepadLX_<version>_aarch64.dmg`, for example `NotepadLX_1.3.0_aarch64.dmg`).
+
+Builds are signed ad-hoc (no Apple Developer notarization), so Gatekeeper may block the first launch; clear the quarantine flag:
+
+```bash
+xattr -cr /Applications/NotepadLX.app
+```
+
+---
+
+## Updating
+
+### Linux
 
 NotepadLX is distributed as a standalone `.deb` package (not via an official APT repository). To upgrade, download the newer `.deb` and run `apt install` directly over the existing installation — no need to uninstall first:
 
@@ -200,6 +229,19 @@ sudo apt install ~/Downloads/notepadlx_1.3.0_all.deb
 ```
 
 *(If running as `root`, replace `~` with `/home/YOUR_USER`.)* Close and reopen NotepadLX afterward to load the updated version.
+
+### macOS
+
+1. Quit NotepadLX with **`Cmd+Q`**.
+2. Download the latest `.dmg` (`NotepadLX_<version>_aarch64.dmg`) from the **[Releases](https://github.com/Bananabyte/NotepadLX/releases)** tab.
+3. Open the `.dmg` and drag `NotepadLX.app` to `Applications`; choose **Replace** when prompted. Open tabs, settings and local recent files are preserved.
+4. For ad-hoc signed builds, clear the quarantine flag again:
+
+   ```bash
+   xattr -cr /Applications/NotepadLX.app
+   ```
+
+5. Reopen NotepadLX.
 
 ---
 
@@ -238,12 +280,12 @@ See `.env.example` for reference.
 
 ## Automated Releases (GitHub Actions)
 
-The workflow in `.github/workflows/release-deb.yml` compiles the web app, packages the `.deb` (including the bundled FTP/FTPS/SFTP server), and publishes it to GitHub **Releases**.
+The workflow in `.github/workflows/release-deb.yml` compiles the web app, packages the `.deb` (including the bundled FTP/FTPS/SFTP server), and publishes it to GitHub **Releases**. The workflow in `.github/workflows/release-macos.yml` builds the Tauri desktop app natively for Apple Silicon (`arm64`) on `xcode-27`, uploads the `.dmg` as an artifact and publishes it on tagged releases.
 
 Pushing commits to `main` does **not** automatically publish a release. To trigger a release:
 
 1. Go to the **Actions** tab on GitHub.
-2. Select **Build e Publicar Release (.deb)** on the left sidebar.
+2. Select **Build e Publicar Release (.deb)** (or **Build and Publish macOS Release (.dmg)**) on the left sidebar.
 3. Click **Run workflow** and confirm the tag (e.g., `v1.3.0`).
 
 Alternatively, push a Git tag starting with `v`:
@@ -269,7 +311,8 @@ git push origin v1.3.0
 ```text
 .
 ├── .github/workflows/
-│   └── release-deb.yml          # GitHub Actions workflow to build & release the .deb
+│   ├── release-deb.yml          # GitHub Actions workflow to build & release the .deb
+│   └── release-macos.yml        # GitHub Actions workflow to build & release the macOS .dmg
 ├── docs/
 │   ├── CHANGELOG.md             # Release history
 │   ├── README.pt-BR.md          # Documentation in Portuguese (BR)
@@ -283,6 +326,9 @@ git push origin v1.3.0
 │   ├── favicon.svg              # Web & desktop app icon
 │   └── downloads/               # Built .deb package location
 ├── server.ts                    # Express server + real FTP/FTPS/SFTP backend
+├── src-tauri/                   # Tauri v2 desktop shell (Rust, native menus, FTP client)
+│   ├── capabilities/            # Least-privilege Tauri permissions
+│   └── src/                     # Menu, recent documents, native FTP and macOS bridge modules
 └── src/
     ├── App.tsx                  # Main application shell & state orchestration
     ├── components/              # MenuBar, Toolbar, TabBar, Sidebar, FtpPanel,
