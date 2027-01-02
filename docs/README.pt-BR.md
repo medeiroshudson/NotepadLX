@@ -49,7 +49,7 @@ notepadlx caminho/do/arquivo.txt
 
 ### macOS (`.dmg`)
 
-Baixe o `.dmg` mais recente do macOS (`NotepadLX_<versão>_aarch64.dmg`) na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)**, abra o arquivo e arraste `NotepadLX.app` para `Applications`. O app desktop é construído com **Tauri v2** (barra de menus nativa do macOS, integração com janela e Dock) e roda em macOS 12 ou mais recente. Não é necessário Node.js nem Python externos: FTP/FTPS/SFTP é implementado nativamente em Rust dentro do app.
+Baixe o `.dmg` mais recente do macOS (`NotepadLX_<versão>_aarch64.dmg`) na aba **[Releases](https://github.com/Bananabyte/NotepadLX/releases)**, abra o arquivo e arraste `NotepadLX.app` para `Applications`.
 
 **Compilar localmente no macOS** (requer Node.js 22, Rust stable e Xcode Command Line Tools):
 
@@ -58,7 +58,7 @@ npm install --legacy-peer-deps
 npm run build:macos
 ```
 
-O comando gera os ícones do Tauri a partir de `packaging/deb/notepadlx.svg` e executa `tauri build --bundles dmg`. FTP/FTPS/SFTP é implementado nativamente em Rust dentro do app, sem binário auxiliar externo. O disco `.dmg` é gerado em `src-tauri/target/release/bundle/dmg/` (o build de release mira Apple Silicon arm64 e produz `NotepadLX_<versão>_aarch64.dmg`, por exemplo `NotepadLX_1.3.0_aarch64.dmg`).
+O comando gera os ícones do Tauri a partir de `packaging/deb/notepadlx.svg` e executa `tauri build --bundles dmg`. O disco `.dmg` é gerado em `src-tauri/target/release/bundle/dmg/` (o build de release mira Apple Silicon arm64 e produz `NotepadLX_<versão>_aarch64.dmg`, por exemplo `NotepadLX_1.3.0_aarch64.dmg`).
 
 Os builds são assinados ad-hoc (sem notarização da Apple), então o Gatekeeper pode bloquear a primeira execução; limpe o atributo de quarentena:
 
